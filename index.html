@@ -1,0 +1,789 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>有給休暇シミュレーター</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & Noto Sans JP -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['"Inter"', '"Noto Sans JP"', 'sans-serif'],
+                    },
+                    colors: {
+                        teal: {
+                            50: '#f0fdfa',
+                            100: '#ccfbf1',
+                            500: '#14b8a6',
+                            600: '#0d9488',
+                            700: '#0f766e',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* カスタムスクロールバーとトランジション */
+        body {
+            background-color: #f8fafc;
+            color: #1e293b;
+            -webkit-font-smoothing: antialiased;
+        }
+        .progress-bar-fill {
+            transition: width 0.4s cubic-bezier(0.4, 0, 0.2, 1), background-color 0.3s ease;
+        }
+        /* 数値入力のスピンボタンを見やすく調整 */
+        input[type="number"]::-webkit-inner-spin-button,
+        input[type="number"]::-webkit-outer-spin-button {
+            opacity: 1;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+    <!-- ヘッダー -->
+    <header class="bg-white border-b border-slate-200 sticky top-0 z-20">
+        <div class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+            <div class="flex items-center gap-2.5">
+                <div class="bg-teal-600 text-white p-2 rounded-xl shadow-sm">
+                    <i data-lucide="calendar-clock" class="w-5 h-5"></i>
+                </div>
+                <div>
+                    <h1 class="text-lg sm:text-xl font-bold text-slate-800 tracking-tight leading-tight">有給休暇シミュレーター</h1>
+                    <p class="text-[11px] text-slate-500 hidden sm:block">1時間単位の取得・残日数計算ツール</p>
+                </div>
+            </div>
+            <div class="flex items-center gap-2">
+                <button id="btn-sample" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs sm:text-sm font-medium text-teal-700 bg-teal-50 hover:bg-teal-100 rounded-lg transition-colors">
+                    <i data-lucide="sparkles" class="w-4 h-4"></i>
+                    <span class="hidden sm:inline">サンプル読込</span>
+                    <span class="sm:hidden">サンプル</span>
+                </button>
+                <button id="btn-reset" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs sm:text-sm font-medium text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors">
+                    <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
+                    <span>リセット</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- メインコンテンツ -->
+    <main class="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+            <!-- 左カラム：基本設定・残高入力 & サマリー表示 -->
+            <div class="lg:col-span-5 space-y-6 lg:sticky lg:top-24">
+
+                <!-- 1. 計算結果サマリーカード -->
+                <section class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+                    <div id="summary-header" class="bg-gradient-to-br from-teal-600 to-cyan-700 p-5 sm:p-6 text-white transition-colors duration-300">
+                        <div class="flex items-center justify-between mb-1">
+                            <span class="text-teal-50 text-xs sm:text-sm font-medium">取得後の残り有給</span>
+                            <span id="status-badge" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-white/20 text-white backdrop-blur-sm">
+                                <i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i>
+                                正常
+                            </span>
+                        </div>
+                        <div class="flex items-baseline gap-2 mt-1 flex-wrap">
+                            <span id="remaining-display" class="text-3xl sm:text-4xl font-bold tracking-tight">0日 0時間</span>
+                        </div>
+                        <p id="remaining-hours-display" class="text-teal-100 text-xs sm:text-sm mt-1">合計 0時間</p>
+
+                        <!-- プログレスバー -->
+                        <div class="mt-5">
+                            <div class="flex justify-between text-xs text-teal-50 mb-1.5">
+                                <span>予定消化率</span>
+                                <span id="usage-percent-display" class="font-semibold">0%</span>
+                            </div>
+                            <div class="w-full bg-black/20 rounded-full h-2.5 overflow-hidden">
+                                <div id="progress-bar" class="progress-bar-fill bg-white h-2.5 rounded-full" style="width: 0%;"></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 警告メッセージエリア（不足時のみ表示） -->
+                    <div id="warning-box" class="hidden bg-red-50 border-b border-red-100 px-5 py-3 flex items-start gap-2.5">
+                        <i data-lucide="alert-triangle" class="w-5 h-5 text-red-600 shrink-0 mt-0.5"></i>
+                        <div class="text-xs sm:text-sm text-red-700 leading-relaxed">
+                            <span class="font-bold">有給残高が不足しています！</span>
+                            <p id="warning-detail" class="mt-0.5">現在の予定を取得すると、0時間不足します。予定を調整してください。</p>
+                        </div>
+                    </div>
+
+                    <!-- 内訳グリッド -->
+                    <div class="grid grid-cols-2 divide-x divide-slate-100 bg-slate-50/50">
+                        <div class="p-4">
+                            <p class="text-xs text-slate-500 font-medium mb-1">現在の残高合計</p>
+                            <p id="balance-summary-main" class="text-base sm:text-lg font-bold text-slate-800">0日 0時間</p>
+                            <p id="balance-summary-sub" class="text-xs text-slate-500 mt-0.5">計 0時間</p>
+                        </div>
+                        <div class="p-4">
+                            <p class="text-xs text-slate-500 font-medium mb-1">取得予定の合計</p>
+                            <p id="planned-summary-main" class="text-base sm:text-lg font-bold text-teal-700">0日 0時間</p>
+                            <p id="planned-summary-sub" class="text-xs text-slate-500 mt-0.5">計 0時間</p>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- 2. 基本設定・現在の残高入力カード -->
+                <section class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 sm:p-6 space-y-5">
+                    <div class="flex items-center gap-2 border-b border-slate-100 pb-3">
+                        <i data-lucide="settings-2" class="w-5 h-5 text-teal-600"></i>
+                        <h2 class="text-base font-bold text-slate-800">基本設定・現在の残高</h2>
+                    </div>
+
+                    <!-- 1日あたりの所定労働時間 -->
+                    <div>
+                        <label for="hours-per-day" class="block text-sm font-medium text-slate-700 mb-1.5">
+                            1日あたりの所定労働時間
+                        </label>
+                        <div class="relative flex items-center max-w-[180px]">
+                            <input type="number" id="hours-per-day" min="1" max="24" step="1" value="8"
+                                class="w-full rounded-xl border border-slate-300 bg-slate-50/50 px-3.5 py-2.5 pr-12 text-slate-800 font-semibold focus:border-teal-500 focus:bg-white focus:ring-2 focus:ring-teal-500/20 outline-none transition-all">
+                            <span class="absolute right-3.5 text-sm text-slate-500 font-medium pointer-events-none">時間</span>
+                        </div>
+                        <p class="text-xs text-slate-500 mt-1.5">※デフォルトは8時間です（1日＝<span id="label-hours-per-day">8</span>時間で換算）</p>
+                    </div>
+
+                    <!-- 現在の有給残高 -->
+                    <div>
+                        <label class="block text-sm font-medium text-slate-700 mb-1.5">
+                            現在の有給残高
+                        </label>
+                        <div class="grid grid-cols-2 gap-3">
+                            <div class="relative flex items-center">
+                                <input type="number" id="balance-days" min="0" max="999" step="1" value="10"
+                                    class="w-full rounded-xl border border-slate-300 bg-slate-50/50 px-3.5 py-2.5 pr-10 text-slate-800 font-semibold focus:border-teal-500 focus:bg-white focus:ring-2 focus:ring-teal-500/20 outline-none transition-all">
+                                <span class="absolute right-3.5 text-sm text-slate-500 font-medium pointer-events-none">日</span>
+                            </div>
+                            <div class="relative flex items-center">
+                                <input type="number" id="balance-hours" min="0" max="23" step="1" value="0"
+                                    class="w-full rounded-xl border border-slate-300 bg-slate-50/50 px-3.5 py-2.5 pr-12 text-slate-800 font-semibold focus:border-teal-500 focus:bg-white focus:ring-2 focus:ring-teal-500/20 outline-none transition-all">
+                                <span class="absolute right-3.5 text-sm text-slate-500 font-medium pointer-events-none">時間</span>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+            </div>
+
+            <!-- 右カラム：取得予定の追加・一覧リスト -->
+            <div class="lg:col-span-7 space-y-6">
+
+                <!-- 3. 取得予定の追加フォーム -->
+                <section class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 sm:p-6">
+                    <div class="flex items-center justify-between border-b border-slate-100 pb-3 mb-4">
+                        <div class="flex items-center gap-2">
+                            <i data-lucide="plus-circle" class="w-5 h-5 text-teal-600"></i>
+                            <h2 class="text-base font-bold text-slate-800">取得予定を追加</h2>
+                        </div>
+                        <span class="text-xs text-slate-400">自動保存されます</span>
+                    </div>
+
+                    <!-- クイック追加ボタン -->
+                    <div class="mb-5">
+                        <p class="text-xs font-medium text-slate-500 mb-2">クイック追加（ワンタップでリストへ）</p>
+                        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                            <button type="button" data-quick-hours="1" class="quick-add-btn flex flex-col items-center justify-center py-2.5 px-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-teal-50 hover:border-teal-300 hover:text-teal-700 text-slate-700 transition-all active:scale-95">
+                                <span class="text-sm font-bold">+ 1時間</span>
+                                <span class="text-[10px] text-slate-400">時間休</span>
+                            </button>
+                            <button type="button" data-quick-hours="2" class="quick-add-btn flex flex-col items-center justify-center py-2.5 px-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-teal-50 hover:border-teal-300 hover:text-teal-700 text-slate-700 transition-all active:scale-95">
+                                <span class="text-sm font-bold">+ 2時間</span>
+                                <span class="text-[10px] text-slate-400">時間休</span>
+                            </button>
+                            <button type="button" id="quick-half-day" data-quick-type="half" class="quick-add-btn flex flex-col items-center justify-center py-2.5 px-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-teal-50 hover:border-teal-300 hover:text-teal-700 text-slate-700 transition-all active:scale-95">
+                                <span class="text-sm font-bold">+ 4時間</span>
+                                <span class="text-[10px] text-slate-400">半休</span>
+                            </button>
+                            <button type="button" id="quick-full-day" data-quick-type="full" class="quick-add-btn flex flex-col items-center justify-center py-2.5 px-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-teal-50 hover:border-teal-300 hover:text-teal-700 text-slate-700 transition-all active:scale-95">
+                                <span class="text-sm font-bold">+ 1日</span>
+                                <span class="text-[10px] text-slate-400" id="quick-full-day-sub">(8時間)</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- 詳細入力フォーム -->
+                    <form id="add-plan-form" class="space-y-4 pt-4 border-t border-slate-100">
+                        <div class="grid grid-cols-1 sm:grid-cols-12 gap-3">
+                            <!-- 日付 -->
+                            <div class="sm:col-span-4">
+                                <label for="plan-date" class="block text-xs font-medium text-slate-600 mb-1">日付（任意）</label>
+                                <input type="date" id="plan-date"
+                                    class="w-full rounded-xl border border-slate-300 bg-slate-50/50 px-3 py-2 text-sm text-slate-800 focus:border-teal-500 focus:bg-white focus:ring-2 focus:ring-teal-500/20 outline-none transition-all">
+                            </div>
+                            <!-- 日数 -->
+                            <div class="sm:col-span-4">
+                                <label for="plan-days" class="block text-xs font-medium text-slate-600 mb-1">日数</label>
+                                <div class="relative flex items-center">
+                                    <input type="number" id="plan-days" min="0" max="99" step="1" value="0"
+                                        class="w-full rounded-xl border border-slate-300 bg-slate-50/50 px-3 py-2 pr-8 text-sm text-slate-800 font-semibold focus:border-teal-500 focus:bg-white focus:ring-2 focus:ring-teal-500/20 outline-none transition-all">
+                                    <span class="absolute right-3 text-xs text-slate-500 pointer-events-none">日</span>
+                                </div>
+                            </div>
+                            <!-- 時間 -->
+                            <div class="sm:col-span-4">
+                                <label for="plan-hours" class="block text-xs font-medium text-slate-600 mb-1">時間数</label>
+                                <div class="relative flex items-center">
+                                    <input type="number" id="plan-hours" min="0" max="23" step="1" value="1"
+                                        class="w-full rounded-xl border border-slate-300 bg-slate-50/50 px-3 py-2 pr-10 text-sm text-slate-800 font-semibold focus:border-teal-500 focus:bg-white focus:ring-2 focus:ring-teal-500/20 outline-none transition-all">
+                                    <span class="absolute right-3 text-xs text-slate-500 pointer-events-none">時間</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="flex flex-col sm:flex-row gap-3">
+                            <!-- メモ -->
+                            <div class="flex-1">
+                                <label for="plan-memo" class="block text-xs font-medium text-slate-600 mb-1">メモ（任意）</label>
+                                <input type="text" id="plan-memo" placeholder="例：通院、私用、旅行など" maxlength="50"
+                                    class="w-full rounded-xl border border-slate-300 bg-slate-50/50 px-3.5 py-2 text-sm text-slate-800 focus:border-teal-500 focus:bg-white focus:ring-2 focus:ring-teal-500/20 outline-none transition-all">
+                            </div>
+                            <div class="flex items-end">
+                                <button type="submit" class="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-5 py-2.5 bg-teal-600 hover:bg-teal-700 text-white text-sm font-semibold rounded-xl shadow-sm transition-all active:scale-95">
+                                    <i data-lucide="plus" class="w-4 h-4"></i>
+                                    <span>リストに追加</span>
+                                </button>
+                            </div>
+                        </div>
+                    </form>
+                </section>
+
+                <!-- 4. 取得予定リスト -->
+                <section class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+                    <div class="px-5 sm:px-6 py-4 border-b border-slate-100 flex items-center justify-between">
+                        <div class="flex items-center gap-2">
+                            <i data-lucide="list-checks" class="w-5 h-5 text-teal-600"></i>
+                            <h2 class="text-base font-bold text-slate-800">取得予定リスト</h2>
+                            <span id="plan-count-badge" class="ml-1 inline-flex items-center justify-center px-2 py-0.5 text-xs font-semibold rounded-full bg-slate-100 text-slate-600">0件</span>
+                        </div>
+                        <button id="btn-clear-list" type="button" class="text-xs text-slate-400 hover:text-red-500 transition-colors hidden">
+                            すべて削除
+                        </button>
+                    </div>
+
+                    <!-- リスト本体 -->
+                    <div id="plan-list-container" class="divide-y divide-slate-100">
+                        <!-- JSで動的に描画 -->
+                    </div>
+
+                    <!-- 空状態 -->
+                    <div id="empty-state" class="py-12 px-6 text-center">
+                        <div class="w-12 h-12 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-3">
+                            <i data-lucide="calendar-plus" class="w-6 h-6"></i>
+                        </div>
+                        <p class="text-sm font-medium text-slate-600">取得予定はまだありません</p>
+                        <p class="text-xs text-slate-400 mt-1">上のクイック追加ボタンやフォームから<br class="sm:hidden">有給の取得予定を追加してください。</p>
+                    </div>
+                </section>
+
+            </div>
+        </div>
+    </main>
+
+    <!-- フッター -->
+    <footer class="mt-auto py-6 text-center text-xs text-slate-400">
+        <p>有給休暇シミュレーター &middot; 入力データはお使いのブラウザにのみ自動保存されます</p>
+    </footer>
+
+    <!-- トースト通知 -->
+    <div id="toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 bg-slate-800 text-white text-xs sm:text-sm px-4 py-2.5 rounded-full shadow-lg flex items-center gap-2 opacity-0 pointer-events-none transition-all duration-300 z-50">
+        <i data-lucide="info" class="w-4 h-4 text-teal-400"></i>
+        <span id="toast-message">通知メッセージ</span>
+    </div>
+
+    <!-- リセット確認モーダル (alert/confirmの代わり) -->
+    <div id="reset-modal" class="fixed inset-0 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4 opacity-0 pointer-events-none transition-opacity duration-200 z-50">
+        <div class="bg-white rounded-2xl shadow-xl max-w-sm w-full p-6 transform scale-95 transition-transform duration-200" id="reset-modal-content">
+            <div class="flex items-center gap-3 mb-3">
+                <div class="w-10 h-10 rounded-full bg-red-50 text-red-600 flex items-center justify-center shrink-0">
+                    <i data-lucide="rotate-ccw" class="w-5 h-5"></i>
+                </div>
+                <h3 class="text-lg font-bold text-slate-800">データをリセット</h3>
+            </div>
+            <p class="text-sm text-slate-600 leading-relaxed mb-6">
+                入力した有給残高と取得予定リストをすべて初期状態に戻します。よろしいですか？
+            </p>
+            <div class="flex items-center justify-end gap-2.5">
+                <button id="modal-cancel" type="button" class="px-4 py-2 text-sm font-medium text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors">
+                    キャンセル
+                </button>
+                <button id="modal-confirm" type="button" class="px-4 py-2 text-sm font-medium text-white bg-red-600 hover:bg-red-700 rounded-xl transition-colors">
+                    リセットする
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- アプリケーションロジック -->
+    <script>
+        (function() {
+            const STORAGE_KEY = 'paid_leave_simulator_v1';
+
+            // デフォルト状態
+            const defaultState = {
+                hoursPerDay: 8,
+                balanceDays: 10,
+                balanceHours: 0,
+                plans: []
+            };
+
+            // アプリ状態
+            let state = loadState();
+            let editingId = null; // 編集中のアイテムID
+
+            // DOM要素のキャッシュ
+            const els = {
+                hoursPerDay: document.getElementById('hours-per-day'),
+                labelHoursPerDay: document.getElementById('label-hours-per-day'),
+                balanceDays: document.getElementById('balance-days'),
+                balanceHours: document.getElementById('balance-hours'),
+                quickHalfDay: document.getElementById('quick-half-day'),
+                quickFullDaySub: document.getElementById('quick-full-day-sub'),
+
+                // サマリー
+                summaryHeader: document.getElementById('summary-header'),
+                statusBadge: document.getElementById('status-badge'),
+                remainingDisplay: document.getElementById('remaining-display'),
+                remainingHoursDisplay: document.getElementById('remaining-hours-display'),
+                usagePercentDisplay: document.getElementById('usage-percent-display'),
+                progressBar: document.getElementById('progress-bar'),
+                warningBox: document.getElementById('warning-box'),
+                warningDetail: document.getElementById('warning-detail'),
+                balanceSummaryMain: document.getElementById('balance-summary-main'),
+                balanceSummarySub: document.getElementById('balance-summary-sub'),
+                plannedSummaryMain: document.getElementById('planned-summary-main'),
+                plannedSummarySub: document.getElementById('planned-summary-sub'),
+
+                // フォーム
+                addPlanForm: document.getElementById('add-plan-form'),
+                planDate: document.getElementById('plan-date'),
+                planDays: document.getElementById('plan-days'),
+                planHours: document.getElementById('plan-hours'),
+                planMemo: document.getElementById('plan-memo'),
+
+                // リスト
+                planListContainer: document.getElementById('plan-list-container'),
+                emptyState: document.getElementById('empty-state'),
+                planCountBadge: document.getElementById('plan-count-badge'),
+                btnClearList: document.getElementById('btn-clear-list'),
+
+                // アクションボタン
+                btnReset: document.getElementById('btn-reset'),
+                btnSample: document.getElementById('btn-sample'),
+
+                // トースト・モーダル
+                toast: document.getElementById('toast'),
+                toastMessage: document.getElementById('toast-message'),
+                resetModal: document.getElementById('reset-modal'),
+                resetModalContent: document.getElementById('reset-modal-content'),
+                modalCancel: document.getElementById('modal-cancel'),
+                modalConfirm: document.getElementById('modal-confirm'),
+            };
+
+            // ローカルストレージから読み込み
+            function loadState() {
+                try {
+                    const saved = localStorage.getItem(STORAGE_KEY);
+                    if (saved) {
+                        const parsed = JSON.parse(saved);
+                        return {
+                            hoursPerDay: Math.max(1, Math.min(24, parseInt(parsed.hoursPerDay) || 8)),
+                            balanceDays: Math.max(0, parseInt(parsed.balanceDays) || 0),
+                            balanceHours: Math.max(0, parseInt(parsed.balanceHours) || 0),
+                            plans: Array.isArray(parsed.plans) ? parsed.plans : []
+                        };
+                    }
+                } catch (e) {
+                    console.error('Failed to load state:', e);
+                }
+                return JSON.parse(JSON.stringify(defaultState));
+            }
+
+            // ローカルストレージへ保存
+            function saveState() {
+                try {
+                    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+                } catch (e) {
+                    console.error('Failed to save state:', e);
+                }
+            }
+
+            // 時間数を「○日 ○時間」形式にフォーマット
+            function formatDaysAndHours(totalHours, hoursPerDay) {
+                const isNegative = totalHours < 0;
+                const absHours = Math.abs(totalHours);
+                const days = Math.floor(absHours / hoursPerDay);
+                const hours = absHours % hoursPerDay;
+                const sign = isNegative ? '-' : '';
+                if (days === 0 && hours === 0) return '0日 0時間';
+                if (hours === 0) return `${sign}${days}日`;
+                if (days === 0) return `${sign}${hours}時間`;
+                return `${sign}${days}日 ${hours}時間`;
+            }
+
+            // 文字列のエスケープ（XSS対策）
+            function escapeHtml(str) {
+                if (!str) return '';
+                return String(str)
+                    .replace(/&/g, '&amp;')
+                    .replace(/</g, '&lt;')
+                    .replace(/>/g, '&gt;')
+                    .replace(/"/g, '&quot;')
+                    .replace(/'/g, '&#39;');
+            }
+
+            // トースト通知の表示
+            let toastTimer = null;
+            function showToast(message) {
+                els.toastMessage.textContent = message;
+                els.toast.classList.remove('opacity-0', 'translate-y-2');
+                els.toast.classList.add('opacity-100', 'translate-y-0');
+                clearTimeout(toastTimer);
+                toastTimer = setTimeout(() => {
+                    els.toast.classList.remove('opacity-100', 'translate-y-0');
+                    els.toast.classList.add('opacity-0', 'translate-y-2');
+                }, 2400);
+            }
+
+            // 画面全体の再描画と再計算
+            function render() {
+                const hpd = state.hoursPerDay;
+
+                // 入力欄への反映（フォーカス中の誤上書きを防ぐため、値が違う場合のみセット）
+                if (document.activeElement !== els.hoursPerDay) els.hoursPerDay.value = hpd;
+                if (document.activeElement !== els.balanceDays) els.balanceDays.value = state.balanceDays;
+                if (document.activeElement !== els.balanceHours) els.balanceHours.value = state.balanceHours;
+
+                els.labelHoursPerDay.textContent = hpd;
+
+                // クイックボタンのラベルを所定労働時間に合わせて更新
+                const halfDayHours = Math.max(1, Math.round(hpd / 2));
+                els.quickHalfDay.querySelector('span:first-child').textContent = `+ ${halfDayHours}時間`;
+                els.quickFullDaySub.textContent = `(${hpd}時間)`;
+
+                // 合計時間計算
+                const totalBalanceHours = (state.balanceDays * hpd) + state.balanceHours;
+                const totalPlannedHours = state.plans.reduce((sum, item) => sum + (parseInt(item.totalHours) || 0), 0);
+                const remainingHours = totalBalanceHours - totalPlannedHours;
+
+                // サマリー数値更新
+                els.balanceSummaryMain.textContent = formatDaysAndHours(totalBalanceHours, hpd);
+                els.balanceSummarySub.textContent = `計 ${totalBalanceHours}時間`;
+
+                els.plannedSummaryMain.textContent = formatDaysAndHours(totalPlannedHours, hpd);
+                els.plannedSummarySub.textContent = `計 ${totalPlannedHours}時間`;
+
+                els.remainingDisplay.textContent = formatDaysAndHours(remainingHours, hpd);
+                els.remainingHoursDisplay.textContent = `合計 ${remainingHours}時間`;
+
+                // 消化率とプログレスバー
+                let percentage = 0;
+                if (totalBalanceHours > 0) {
+                    percentage = Math.round((totalPlannedHours / totalBalanceHours) * 100);
+                } else if (totalPlannedHours > 0) {
+                    percentage = 100;
+                }
+                const barWidth = Math.min(100, Math.max(0, percentage));
+                els.usagePercentDisplay.textContent = `${percentage}%`;
+                els.progressBar.style.width = `${barWidth}%`;
+
+                // 残高不足（マイナス）時の警告表示切り替え
+                if (remainingHours < 0) {
+                    els.summaryHeader.className = 'bg-gradient-to-br from-red-600 to-rose-700 p-5 sm:p-6 text-white transition-colors duration-300';
+                    els.statusBadge.innerHTML = `<i data-lucide="alert-circle" class="w-3.5 h-3.5"></i> 不足`;
+                    els.statusBadge.className = 'inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-white/25 text-white';
+                    els.progressBar.className = 'progress-bar-fill bg-amber-300 h-2.5 rounded-full';
+                    els.warningBox.classList.remove('hidden');
+                    els.warningDetail.textContent = `現在の予定を取得すると、${formatDaysAndHours(Math.abs(remainingHours), hpd)}（${Math.abs(remainingHours)}時間）不足します。`;
+                } else {
+                    els.summaryHeader.className = 'bg-gradient-to-br from-teal-600 to-cyan-700 p-5 sm:p-6 text-white transition-colors duration-300';
+                    els.statusBadge.innerHTML = `<i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i> 正常`;
+                    els.statusBadge.className = 'inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-white/20 text-white backdrop-blur-sm';
+                    els.progressBar.className = 'progress-bar-fill bg-white h-2.5 rounded-full';
+                    els.warningBox.classList.add('hidden');
+                }
+
+                // 取得予定リストの描画
+                els.planCountBadge.textContent = `${state.plans.length}件`;
+                if (state.plans.length === 0) {
+                    els.planListContainer.innerHTML = '';
+                    els.emptyState.classList.remove('hidden');
+                    els.btnClearList.classList.add('hidden');
+                } else {
+                    els.emptyState.classList.add('hidden');
+                    els.btnClearList.classList.remove('hidden');
+                    renderPlanList(hpd);
+                }
+
+                // Lucideアイコンの描画更新
+                if (window.lucide) {
+                    lucide.createIcons();
+                }
+
+                saveState();
+            }
+
+            // 取得予定リストのHTML生成
+            function renderPlanList(hpd) {
+                els.planListContainer.innerHTML = state.plans.map(plan => {
+                    const isEditing = editingId === plan.id;
+                    const pDays = Math.floor(plan.totalHours / hpd);
+                    const pHours = plan.totalHours % hpd;
+
+                    if (isEditing) {
+                        return `
+                            <div class="p-4 sm:px-6 bg-teal-50/40 space-y-3">
+                                <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                                    <div class="sm:col-span-4">
+                                        <label class="block text-[11px] font-medium text-slate-500 mb-1">日付</label>
+                                        <input type="date" id="edit-date-${plan.id}" value="${escapeHtml(plan.date || '')}"
+                                            class="w-full rounded-lg border border-teal-300 bg-white px-2.5 py-1.5 text-sm outline-none focus:ring-2 focus:ring-teal-500/20">
+                                    </div>
+                                    <div class="sm:col-span-4">
+                                        <label class="block text-[11px] font-medium text-slate-500 mb-1">日数</label>
+                                        <div class="relative flex items-center">
+                                            <input type="number" id="edit-days-${plan.id}" min="0" max="99" value="${pDays}"
+                                                class="w-full rounded-lg border border-teal-300 bg-white px-2.5 py-1.5 pr-7 text-sm font-semibold outline-none focus:ring-2 focus:ring-teal-500/20">
+                                            <span class="absolute right-2.5 text-xs text-slate-500">日</span>
+                                        </div>
+                                    </div>
+                                    <div class="sm:col-span-4">
+                                        <label class="block text-[11px] font-medium text-slate-500 mb-1">時間</label>
+                                        <div class="relative flex items-center">
+                                            <input type="number" id="edit-hours-${plan.id}" min="0" max="23" value="${pHours}"
+                                                class="w-full rounded-lg border border-teal-300 bg-white px-2.5 py-1.5 pr-9 text-sm font-semibold outline-none focus:ring-2 focus:ring-teal-500/20">
+                                            <span class="absolute right-2.5 text-xs text-slate-500">時間</span>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="flex flex-col sm:flex-row gap-2">
+                                    <input type="text" id="edit-memo-${plan.id}" value="${escapeHtml(plan.memo || '')}" placeholder="メモ（任意）" maxlength="50"
+                                        class="flex-1 rounded-lg border border-teal-300 bg-white px-3 py-1.5 text-sm outline-none focus:ring-2 focus:ring-teal-500/20">
+                                    <div class="flex items-center justify-end gap-2">
+                                        <button type="button" onclick="window.cancelEdit()" class="px-3 py-1.5 text-xs font-medium text-slate-600 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors">
+                                            キャンセル
+                                        </button>
+                                        <button type="button" onclick="window.saveEdit('${plan.id}')" class="px-3 py-1.5 text-xs font-medium text-white bg-teal-600 hover:bg-teal-700 rounded-lg transition-colors">
+                                            保存
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        `;
+                    }
+
+                    return `
+                        <div class="p-4 sm:px-6 flex items-center justify-between gap-3 hover:bg-slate-50/80 transition-colors group">
+                            <div class="flex items-center gap-3.5 min-w-0">
+                                <div class="w-10 h-10 rounded-xl bg-teal-50 text-teal-700 flex flex-col items-center justify-center shrink-0 border border-teal-100">
+                                    <span class="text-xs font-bold leading-none">${plan.totalHours}h</span>
+                                </div>
+                                <div class="min-w-0">
+                                    <div class="flex items-center gap-2 flex-wrap">
+                                        <span class="text-sm font-bold text-slate-800">${formatDaysAndHours(plan.totalHours, hpd)}</span>
+                                        ${plan.date ? `<span class="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-md bg-slate-100 text-slate-600"><i data-lucide="calendar" class="w-3 h-3"></i>${escapeHtml(plan.date)}</span>` : ''}
+                                    </div>
+                                    <p class="text-xs text-slate-500 truncate mt-0.5">${plan.memo ? escapeHtml(plan.memo) : '<span class="text-slate-300">メモなし</span>'}</p>
+                                </div>
+                            </div>
+                            <div class="flex items-center gap-1 shrink-0">
+                                <button type="button" onclick="window.startEdit('${plan.id}')" title="編集"
+                                    class="p-2 text-slate-400 hover:text-teal-600 hover:bg-teal-50 rounded-lg transition-colors">
+                                    <i data-lucide="pencil" class="w-4 h-4"></i>
+                                </button>
+                                <button type="button" onclick="window.deletePlan('${plan.id}')" title="削除"
+                                    class="p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors">
+                                    <i data-lucide="trash-2" class="w-4 h-4"></i>
+                                </button>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+            }
+
+            // アイテム追加の共通関数
+            function addPlan(totalHours, date = '', memo = '') {
+                if (totalHours <= 0) {
+                    showToast('1時間以上の日数を入力してください');
+                    return;
+                }
+                const newPlan = {
+                    id: 'p_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+                    totalHours: totalHours,
+                    date: date,
+                    memo: memo.trim()
+                };
+                state.plans.unshift(newPlan);
+                render();
+                showToast(`「${formatDaysAndHours(totalHours, state.hoursPerDay)}」を追加しました`);
+            }
+
+            // グローバル操作関数（インラインonclick用）
+            window.deletePlan = function(id) {
+                state.plans = state.plans.filter(p => p.id !== id);
+                if (editingId === id) editingId = null;
+                render();
+                showToast('予定を削除しました');
+            };
+
+            window.startEdit = function(id) {
+                editingId = id;
+                render();
+            };
+
+            window.cancelEdit = function() {
+                editingId = null;
+                render();
+            };
+
+            window.saveEdit = function(id) {
+                const dateEl = document.getElementById(`edit-date-${id}`);
+                const daysEl = document.getElementById(`edit-days-${id}`);
+                const hoursEl = document.getElementById(`edit-hours-${id}`);
+                const memoEl = document.getElementById(`edit-memo-${id}`);
+
+                const days = Math.max(0, parseInt(daysEl.value) || 0);
+                const hours = Math.max(0, parseInt(hoursEl.value) || 0);
+                const totalHours = (days * state.hoursPerDay) + hours;
+
+                if (totalHours <= 0) {
+                    showToast('1時間以上を入力してください');
+                    return;
+                }
+
+                const target = state.plans.find(p => p.id === id);
+                if (target) {
+                    target.date = dateEl.value;
+                    target.totalHours = totalHours;
+                    target.memo = memoEl.value.trim();
+                }
+                editingId = null;
+                render();
+                showToast('予定を更新しました');
+            };
+
+            // イベントリスナー登録
+            els.hoursPerDay.addEventListener('input', (e) => {
+                const val = parseInt(e.target.value);
+                if (!isNaN(val) && val >= 1 && val <= 24) {
+                    state.hoursPerDay = val;
+                    render();
+                }
+            });
+
+            els.balanceDays.addEventListener('input', (e) => {
+                const val = parseInt(e.target.value);
+                state.balanceDays = isNaN(val) ? 0 : Math.max(0, val);
+                render();
+            });
+
+            els.balanceHours.addEventListener('input', (e) => {
+                const val = parseInt(e.target.value);
+                state.balanceHours = isNaN(val) ? 0 : Math.max(0, val);
+                render();
+            });
+
+            // クイック追加ボタン
+            document.querySelectorAll('.quick-add-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const type = btn.dataset.quickType;
+                    let hours = 0;
+                    let memo = '';
+                    if (type === 'full') {
+                        hours = state.hoursPerDay;
+                        memo = '終日休暇';
+                    } else if (type === 'half') {
+                        hours = Math.max(1, Math.round(state.hoursPerDay / 2));
+                        memo = '半休';
+                    } else {
+                        hours = parseInt(btn.dataset.quickHours) || 1;
+                        memo = '時間休';
+                    }
+                    addPlan(hours, els.planDate.value, memo);
+                });
+            });
+
+            // フォーム送信
+            els.addPlanForm.addEventListener('submit', (e) => {
+                e.preventDefault();
+                const days = Math.max(0, parseInt(els.planDays.value) || 0);
+                const hours = Math.max(0, parseInt(els.planHours.value) || 0);
+                const totalHours = (days * state.hoursPerDay) + hours;
+
+                if (totalHours <= 0) {
+                    showToast('日数または時間数を1以上入力してください');
+                    return;
+                }
+
+                addPlan(totalHours, els.planDate.value, els.planMemo.value);
+                els.planMemo.value = '';
+                els.planDays.value = '0';
+                els.planHours.value = '1';
+            });
+
+            // リスト全削除
+            els.btnClearList.addEventListener('click', () => {
+                state.plans = [];
+                editingId = null;
+                render();
+                showToast('取得予定リストをクリアしました');
+            });
+
+            // サンプルデータ読み込み
+            els.btnSample.addEventListener('click', () => {
+                state = {
+                    hoursPerDay: 8,
+                    balanceDays: 12,
+                    balanceHours: 3,
+                    plans: [
+                        { id: 's1', totalHours: 16, date: '2026-12-28', memo: '年末年始の休暇' },
+                        { id: 's2', totalHours: 4, date: '2027-01-15', memo: '午前半休（通院）' },
+                        { id: 's3', totalHours: 2, date: '2027-01-22', memo: '区役所の手続き' }
+                    ]
+                };
+                editingId = null;
+                render();
+                showToast('サンプルデータを読み込みました');
+            });
+
+            // リセットモーダル制御
+            function openResetModal() {
+                els.resetModal.classList.remove('opacity-0', 'pointer-events-none');
+                els.resetModalContent.classList.remove('scale-95');
+                els.resetModalContent.classList.add('scale-100');
+            }
+            function closeResetModal() {
+                els.resetModal.classList.add('opacity-0', 'pointer-events-none');
+                els.resetModalContent.classList.remove('scale-100');
+                els.resetModalContent.classList.add('scale-95');
+            }
+
+            els.btnReset.addEventListener('click', openResetModal);
+            els.modalCancel.addEventListener('click', closeResetModal);
+            els.resetModal.addEventListener('click', (e) => {
+                if (e.target === els.resetModal) closeResetModal();
+            });
+            els.modalConfirm.addEventListener('click', () => {
+                state = JSON.parse(JSON.stringify(defaultState));
+                editingId = null;
+                render();
+                closeResetModal();
+                showToast('データをリセットしました');
+            });
+
+            // 初回描画
+            render();
+        })();
+    </script>
+</body>
+</html>
